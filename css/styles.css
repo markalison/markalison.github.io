@@ -6,10 +6,10 @@
 /* ---------- 1. Design tokens ---------- */
 :root {
   color-scheme: light;
-  /* Color: neutral ink and slate. Slate is the one accent and the color for chances (bars, lines,
-     shaded cells); neutral surfaces; red kept for losses and live games. */
+  /* Color: neutral ink and slate for the chrome (links, tabs, panel tops). Green is the color for chances and gains (bars, lines,
+     shaded cells, wins, rising ranks); red for losses, drops and live games. */
   --bg: #f4f5f8; --panel: #ffffff; --ink: #171a21; --muted: #5a6172; --line: #dde0e7;
-  --accent: #3d4b63; --accent-soft: #e9ecf2; --bar: #66758d; --heat: #5d6b82; --bar-track: #e5e7ee; --up: #157a3c; --down: #b93a2c; --warn: #b45309;
+  --accent: #3d4b63; --accent-soft: #e9ecf2; --bar: #1f9a63; --heat: #3f8f63; --bar-track: #e5e7ee; --up: #157a3c; --down: #b93a2c; --warn: #b45309;
   --shadow: 0 1px 2px rgb(16 24 40 / .06), 0 1px 3px rgb(16 24 40 / .05);
   /* Type: two families and a fixed scale */
   --display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
@@ -25,12 +25,12 @@
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #13161c; --panel: #1b1f27; --ink: #eef0f4; --muted: #9ba3b2; --line: #2d323d;
-  --accent: #c5cdda; --accent-soft: #272d38; --bar: #8f9bb0; --heat: #8592a8; --bar-track: #2b303b; --up: #62d092; --down: #f2917f; --warn: #fbbf24;
+  --accent: #c5cdda; --accent-soft: #272d38; --bar: #45c48b; --heat: #5fbf8a; --bar-track: #2b303b; --up: #62d092; --down: #f2917f; --warn: #fbbf24;
   --shadow: none; color-scheme: dark;
 } }
 :root[data-theme="dark"] {
   --bg: #13161c; --panel: #1b1f27; --ink: #eef0f4; --muted: #9ba3b2; --line: #2d323d;
-  --accent: #c5cdda; --accent-soft: #272d38; --bar: #8f9bb0; --heat: #8592a8; --bar-track: #2b303b; --up: #62d092; --down: #f2917f; --warn: #fbbf24;
+  --accent: #c5cdda; --accent-soft: #272d38; --bar: #45c48b; --heat: #5fbf8a; --bar-track: #2b303b; --up: #62d092; --down: #f2917f; --warn: #fbbf24;
   --shadow: none; color-scheme: dark;
 }
 

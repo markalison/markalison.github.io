@@ -89,7 +89,7 @@ const HEAD = `  <meta charset="utf-8">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#16a36a"/><path d="M6 9h9v14H6M15 16h6.5" fill="none" stroke="#fff" stroke-width="2.6"/><circle cx="24" cy="16" r="3" fill="#fff"/></svg>')}">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#3d4b63"/><path d="M6 9h9v14H6M15 16h6.5" fill="none" stroke="#fff" stroke-width="2.6"/><circle cx="24" cy="16" r="3" fill="#fff"/></svg>')}">
   <link rel="stylesheet" href="css/styles.css?v=${V}">
   <script src="js/theme.js?v=${V}"></script>${ANALYTICS}`;
 // Header: the sport menu (league logo and name) at the left, that sport's tabs, and the night-mode switch

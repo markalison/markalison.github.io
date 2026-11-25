@@ -101,20 +101,20 @@ const SPORTS = { ncaaf: { name: 'NCAAF', logo: 'https://upload.wikimedia.org/wik
 const header = (page) => {
   // The NFL, NBA and college basketball pages are standings pages; college football ranks teams.
   const sport = ['nfl', 'nba', 'nhl', 'ncaab'].includes(page) ? page : 'ncaaf', pro = sport !== 'ncaaf', base = sport === 'nfl' ? './' : sport + '.html', cur = SPORTS[sport];
-  // One row: the menu (☰: every sport, then the night mode switch), the sport you're in, and its tabs.
+  // One row: the sport you're in, as the button that opens the menu (every sport, then the night mode switch),
+  // then that sport's tabs.
   const on = (k) => SPORTS[k] === cur && page !== 'about' ? ' aria-current="true"' : '';
   const item = (k) => `<a href="${SPORTS[k].href}"${on(k)}><span>${SPORTS[k].name}</span></a>`;
   return `<header class="site-header">
   <div class="container header-bar">
     <div class="menu">
-      <button class="btn icon-btn menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="menu-panel" aria-label="Menu" title="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></button>
+      <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="menu-panel"><img class="menu-sport" src="${cur.logo}" alt=""><span class="sr-only">Sport: </span><span class="menu-name">${cur.name}</span><svg class="menu-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
       <div class="menu-panel" id="menu-panel" hidden>
         ${['nfl', 'nba', 'nhl', 'ncaaf', 'ncaab'].map(item).join('\n        ')}
         <hr>
         <button class="menu-theme" id="theme" type="button" role="switch" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg><span>Night mode</span><span class="switch" aria-hidden="true"></span></button>
       </div>
     </div>
-    <div class="sport-now"><img src="${cur.logo}" alt=""><span>${cur.name}</span></div>
     <nav class="tabs" aria-label="${pro ? cur.name : 'College football'} views">
       <a href="${base}#rankings" data-page="rankings">${pro ? 'Standings' : 'Rankings'}</a>${pro ? '' : `
       <a href="${base}#standings" data-page="conf">Standings</a>`}

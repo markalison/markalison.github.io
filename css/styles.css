@@ -65,19 +65,12 @@ a { color: var(--accent); text-underline-offset: 3px; }
 
 /* ---------- 4. Header and navigation ---------- */
 .site-header { background: var(--panel); border-bottom: 1px solid var(--line); }
-/* One row: the menu (every sport, then the night mode switch), the sport you're in, its tabs, and the brand at the
-   right (the mark alone on narrower screens). Small phones get tighter tabs so they all fit. */
+/* One row: the menu (every sport, then the night mode switch), the sport you're in and its tabs. Small phones get tighter tabs so they all fit. */
 @media (max-width: 400px) { .header-bar .tabs a { padding: 0 var(--s1); font-size: var(--text-sm); letter-spacing: .03em; } }
-.header-bar { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--s2); }
+.header-bar { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; column-gap: var(--s2); }
 .sport-now { display: inline-flex; align-items: center; gap: 6px; padding-right: var(--s3); border-right: 1px solid var(--line); font: 700 var(--text-sm)/1 var(--display); letter-spacing: .06em; color: var(--ink); white-space: nowrap; }
 .sport-now img { display: block; height: 24px; width: auto; }
 @media (max-width: 599px) { .sport-now { padding-right: var(--s2); gap: 4px; } }
-.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
-.brand-mark { display: block; width: 28px; height: 28px; flex: none; }
-.brand-name { display: none; font: 700 1.2rem/1 var(--display); letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; }
-.brand-name span { font-weight: 500; color: var(--muted); }
-@media (min-width: 900px) { .header-bar .brand .brand-name { display: inline; } }
-.footer-logo .brand-name { display: inline; font-size: 1.15rem; }
 /* Menu at the top left: every page, then the night-mode switch last. */
 .menu { position: relative; margin-left: calc(-1 * var(--s2)); }
 /* The menu button: three lines and the sport being shown. */

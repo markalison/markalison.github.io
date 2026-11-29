@@ -255,8 +255,8 @@ th.pick, td.pick { text-align: center; }
 /* The conference title game row on a team page: the conference name after the opponent. */
 .tg-ccg { margin-left: 6px; font: 500 var(--text-xs)/1 var(--body); color: var(--muted); white-space: nowrap; }
 .nx-res { display: flex; align-items: center; justify-content: center; gap: 3px; height: 28px; font: 600 var(--text-sm)/1 var(--display); white-space: nowrap; }
-/* A game under way: the current score, in the live colour. */
-.nx-live { color: #d42a1f; }
+/* A game under way: the current score under the pick box, in the live colour. */
+.nx-live { font: 600 12px/1.1 var(--display); white-space: nowrap; color: #d42a1f; }
 :root[data-theme="dark"] .nx-live { color: #ff6b5e; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .nx-live { color: #ff6b5e; } }
 .nx-vs { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.1; color: var(--muted); }

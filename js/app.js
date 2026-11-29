@@ -226,7 +226,7 @@
       th('rec', 'Rec', 'c-rec') + '</th>' +
       th('index', '<abbr title="' + esc(modeName()) + ' rating as last published">Index</abbr>', 'c-idx tc') + '</th>' +
       (weekInfo().ccg ? '<th class="pick c-pick" title="Conference championship games: pick a team to win its conference championship if it gets there">CCG</th>' :
-        '<th class="pick c-pick" title="Each team’s game in week ' + tableWeek() + ': a pick box until it ends, then the result">Wk ' + tableWeek() + '</th>') +
+        '<th class="pick c-pick" title="Each team’s game in week ' + tableWeek() + ': a pick box until kickoff, the score while it is played, then the result">Wk ' + tableWeek() + '</th>') +
       // Conference first, then the playoff: Make conf, Win conf, 1st rd bye, Make CFP, Win CFP.
       th('ccg', '<abbr title="Chance to play in the conference championship game">Make conf</abbr>', 'c-ccg sec') + '</th>' +
       th('champ', 'Win conf', 'c-conf sec') + '</th>' +
@@ -334,6 +334,7 @@
       return '<div class="nx-cell" title="' + esc(label) + '"><span class="nx-res" aria-label="' + esc(label) + '"><b class="res ' + (won ? 'res-w' : 'res-l') + '">' + (won ? 'W' : 'L') + '</b>' + (tg.hs == null ? '' : tg.h === x.i ? tg.hs + '–' + tg.as : tg.as + '–' + tg.hs) + '</span>' + (opp ? '<span class="nx-vs" aria-hidden="true">vs ' + esc(opp.ab || opp.name) + '</span>' : '') + '</div>';
     }
     if (set ? !inGame : !(x.r.ccg > 0)) return '';
+    if (opp && tg.s === 'in' && tg.hs != null && tg.as != null) return liveScore(x, opp, tg.h === x.i ? tg.hs : tg.as, tg.h === x.i ? tg.as : tg.hs, clock(tg), 'vs ' + esc(opp.ab || opp.name));
     return ccgBox(x, tg, opp);
   }
   // bare: just the box (the team page's schedule), without the table cell's caption.
@@ -360,7 +361,8 @@
     return '<div class="nx-cell"><div class="mini">' + box + '</div>' +
       '<span class="nx-vs" aria-hidden="true">' + (opp ? 'vs ' + esc(opp.ab || opp.name) : '<abbr title="Chance to reach the conference championship game">' + pct(x.r.ccg) + '</abbr>') + '</span></div>';
   }
-  // Each team's game in that week: a W/L pick box until the game ends, then its result and score. A team
+  // Each team's game in that week: a W/L pick box until kickoff, the current score while it is being played,
+  // then its result and score. A team
   // with no game that week (a bye) gets a blank cell.
   function weekCell(x) {
     var info = weekInfo();
@@ -374,7 +376,13 @@
       var won = mine > theirs, label = x.t.name + (won ? ' beat ' : ' lost to ') + opp.name + ' ' + mine + '–' + theirs;
       return '<div class="nx-cell" title="' + esc(label) + '"><span class="nx-res" aria-label="' + esc(label) + '"><b class="res ' + (won ? 'res-w' : 'res-l') + '">' + (won ? 'W' : 'L') + '</b>' + mine + '–' + theirs + '</span><span class="nx-vs" aria-hidden="true">' + vs + '</span></div>';
     }
+    if (sbStat(g) === 'in' && g.hs != null && g.as != null) return liveScore(x, opp, home ? g.hs : g.as, home ? g.as : g.hs, clock(g), vs);
     return pickBox(x, g);
+  }
+  // A game under way in the week column: the current score, the team's own first, in place of the pick box.
+  function liveScore(x, opp, mine, theirs, when, vs) {
+    var label = x.t.name + ' ' + mine + ', ' + opp.name + ' ' + theirs + (when ? ' (' + when + ')' : '');
+    return '<div class="nx-cell" title="' + esc(label) + '"><span class="nx-res nx-live" aria-label="' + esc(label) + '">' + mine + '–' + theirs + '</span><span class="nx-vs" aria-hidden="true">' + vs + '</span></div>';
   }
   // The Next column: the week after This week. It names the opponent and has a W/L box for that game.
   // A team with no game that week (a bye) gets a blank cell. After the regular season's last

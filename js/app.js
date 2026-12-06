@@ -925,8 +925,39 @@
   // Built the way the bids work: the most likely champion of each power conference and the Group of 6 team
   // most likely to earn its automatic bid, then the best remaining odds. Taking the 12 highest odds alone can
   // leave out the Group of 6 bid when it's split among several teams, say after the favorite loses.
+  // Once every conference title game is final, the field is the one the committee would pick from our projected
+  // final ranking: the four power-conference champions, the best-ranked other champion, Notre Dame if it's in the
+  // top 12, then the highest-ranked of the rest. Seeds follow the ranking. Null until then.
+  function rankedField(all) {
+    if (!D.titles.length || D.titles.some(function (t) { return !(t.w >= 0); })) return null;
+    var ord = all.filter(function (x) { return x.proj; }).sort(function (a, b) { return a.proj - b.proj; });
+    if (ord.length < 12) return null;
+    var byI = {}, aq = {}, g6 = null, field = [];
+    all.forEach(function (x) { byI[x.i] = x; });
+    D.titles.forEach(function (t) {
+      var x = byI[t.w];
+      if (!x) return;
+      if (CFP.P4.indexOf(x.t.conf) >= 0) aq[x.i] = 1; else if (!g6 || x.proj < g6.proj) g6 = x;
+    });
+    if (g6) aq[g6.i] = 1;
+    ord.slice(0, 12).forEach(function (x) { if (x.t.conf === 'ind' && /^Notre Dame/.test(x.t.name)) aq[x.i] = 1; });
+    var open = 12 - Object.keys(aq).length;
+    ord.forEach(function (x) {
+      if (field.length >= 12) return;
+      if (aq[x.i]) field.push(x); else if (open > 0) { field.push(x); open--; }
+    });
+    return field;
+  }
+  // The 12-team field in seed order: from the projected ranking once the title games are done (rankedField),
+  // before that the likeliest field from the simulations.
   function projectedField() {
     var all = buildRows().sort(function (a, b) { return b.r.cfp - a.r.cfp; });
+    var ranked = rankedField(all);
+    if (ranked) {
+      var inField = {};
+      ranked.forEach(function (x) { inField[x.i] = 1; });
+      return { all: all, field: ranked, rest: all.filter(function (x) { return !inField[x.i]; }), byRank: true };
+    }
     var field = [], used = {};
     function add(x) { if (x && !used[x.t.id] && field.length < 12) { used[x.t.id] = 1; field.push(x); } }
     function likeliestBid(teams) { return teams.sort(function (a, b) { return b.r.aq - a.r.aq || b.r.cfp - a.r.cfp; })[0]; }
@@ -1075,13 +1106,13 @@
   }
   // Fixed bracket, no reseeding: 1 plays the 8/9 winner, 4 plays 5/12, 2 plays 7/10, 3 plays 6/11.
   function renderBracket() {
-    var field = projectedField().field, sim = !!st.bkSim;
+    var pf = projectedField(), field = pf.field, sim = !!st.bkSim;
     $('bk-sim').setAttribute('aria-pressed', sim);
     $('bk-sim').textContent = sim ? 'Simulate again' : 'Simulate games';
     $('bk-off').hidden = !sim;
-    $('bracket-note').textContent = sim
+    $('bracket-note').textContent = (pf.byRank ? 'Seeded from our projection of the final CFP ranking. ' : '') + (sim
       ? 'One random run of the games: each team wins as often as its chance, so upsets happen. Games you pick stay as picked.'
-      : 'Select a team to advance it. Each game you decide shows both teams’ chance to win, from their ratings.';
+      : 'Select a team to advance it. Each game you decide shows both teams’ chance to win, from their ratings.');
     if (field.length < 12) { $('bracket').innerHTML = ''; return; }
     var s = field.map(function (x, i) { return { seed: i + 1, x: x }; });
     // First round at the higher seed's stadium; quarterfinal bowls projected for seeds 1-4 in seed order;

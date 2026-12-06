@@ -167,3 +167,22 @@ test('Pac-12 week-13 flex games stay out of the conference standings', () => {
   assert.equal(P1.CL0[b], P0.CL0[b]);
   assert.equal(P1.W0[a], P0.W0[a] + 1, 'it still counts as a win overall');
 });
+
+// Championship week: the only games after the last ranking are the title games, which live in D.titles. The
+// projected next ranking has to read them, or every team looks idle and nothing moves.
+test('the projected ranking counts conference title games', () => {
+  // The committee's No. 3 meets its No. 9 in the first title game (the snapshot may predate the real matchups).
+  const fav = D.teams.findIndex((t) => t.rank === 3), dog = D.teams.findIndex((t) => t.rank === 9);
+  assert.ok(fav >= 0 && dog >= 0, 'ranked teams to play it');
+  const first = D.titles[0], rankDate = new Date(Date.parse(first.d) - 4 * 864e5).toISOString();
+  // Only the title games fall after this ranking; the underdog wins this one 31-10, the rest are still to play.
+  const games = D.games.filter((g) => Date.parse(g.d) < Date.parse(rankDate));
+  const titles = D.titles.map((t) => t === first
+    ? { ...t, h: fav, a: dog, s: 'post', w: dog, hs: 10, as: 31 }
+    : { ...t, h: -1, a: -1, s: 'pre', w: -1, hs: 0, as: 0 });
+  const P = CFP.prep({ ...D, rankDate, games, titles });
+  const pr = CFP.projectRanking(P);
+  assert.equal(pr.since, 1, 'the title game is counted as played');
+  assert.ok(pr.rank[fav] > D.teams[fav].rank, 'the favourite drops after losing its title game');
+  assert.ok(pr.rank[dog] < D.teams[dog].rank, 'the underdog rises after winning it');
+});

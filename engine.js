@@ -666,15 +666,18 @@ var CFP = (function () {
     var D = P.D, T = D.teams, n = P.n, fbs = P.fbs, b = PROJ.beta, i;
     if (!D.rankDate) return null;
     // Each team's game in the week after the current ranking (final or still to play), the one the next ranking
-    // reacts to. The window runs from the ranking to about a week on, so it catches this weekend's slate.
+    // reacts to. The window runs from the ranking to about a week on, so it catches this weekend's slate,
+    // conference title games included (they're kept apart from the regular season in D.titles).
     var rd = Date.parse(D.rankDate), cutoff = rd + 8 * 864e5, rel = new Array(n), since = 0;
-    D.games.forEach(function (g) {
+    function take(g) {
       var t = Date.parse(g.d);
-      if (isNaN(t) || t < rd || t >= cutoff) return;
+      if (isNaN(t) || t < rd || t >= cutoff || g.h < 0 || g.a < 0) return;
       if (g.s === 'post' && g.hs !== g.as && (g.h < fbs || g.a < fbs)) since++;
       if (g.h < fbs && (!rel[g.h] || t > rel[g.h].t)) rel[g.h] = { t: t, g: g, home: 1, opp: g.a };
       if (g.a < fbs && (!rel[g.a] || t > rel[g.a].t)) rel[g.a] = { t: t, g: g, home: 0, opp: g.h };
-    });
+    }
+    D.games.forEach(take);
+    (D.titles || []).forEach(take);
     // A "current rank" for everyone: the committee's for ranked teams, else just outside it by our ratings.
     var unranked = [];
     for (i = 0; i < fbs; i++) if (!T[i].rank) unranked.push(i);

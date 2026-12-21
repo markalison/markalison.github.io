@@ -433,6 +433,10 @@ tr.detail td { padding: 0; white-space: normal; text-align: left; background: va
 .lg-rows.title-rows, .lg-rows.title-rows:not(.pre) { grid-template-columns: minmax(0, 1fr) 44px 66px 30px; gap: var(--s1) var(--s2); }
 .lg-rows.title-rows.scored { grid-template-columns: minmax(0, 1fr) 40px 44px 66px 30px; }
 .lg-rows.title-rows.scored.over { grid-template-columns: minmax(0, 1fr) 40px 30px 66px; }
+/* Playoff cards: no pick column. */
+.lg-rows.cfp-rows, .lg-rows.cfp-rows:not(.pre) { grid-template-columns: minmax(0, 1fr) 44px 66px; }
+.lg-rows.cfp-rows.scored { grid-template-columns: minmax(0, 1fr) 40px 44px 66px; }
+.lg-rows.cfp-rows.scored.over { grid-template-columns: minmax(0, 1fr) 40px 30px 66px; }
 .lg-rows.title-rows > .h:nth-child(2) { text-align: right; padding-left: 0; }
 .lg-rows.title-rows .lg-score { text-align: right; padding-left: 0; }
 .lg-title .lg-top a { color: inherit; }
@@ -568,6 +572,10 @@ tr.detail td { padding: 0; white-space: normal; text-align: left; background: va
 .bk-team.tbd .bk-name { grid-column: 3 / -1; padding-block: var(--s1); } /* lines up with the team names above */
 .bk-team.tbd .bk-name small { display: block; margin: 0; font: 400 var(--text-xs)/1.2 var(--body); letter-spacing: 0; text-transform: none; overflow: hidden; text-overflow: ellipsis; }
 .bk-p { font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: right; }
+/* A playoff game played or under way: scores in place of chances; the loser of a final fades. */
+.bk-score { font-size: var(--text-base); }
+.bk-final .bk-team.lose { opacity: .6; }
+.bk-live-st { color: var(--down); }
 .bk-lines { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: visible; }
 .bk-lines path { fill: none; stroke: var(--muted); stroke-opacity: .5; stroke-width: 1; }
 .bk-champ { display: grid; gap: var(--s2); padding: var(--s4); background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 0; }

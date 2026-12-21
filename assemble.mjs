@@ -95,9 +95,9 @@ const HEAD = `  <meta charset="utf-8">
 // Header: the sport menu (league logo and name) at the left, that sport's tabs, and the night-mode switch
 // on its own at the right. Each page marks its current tab from the address's #; js/theme.js runs the
 // menu and the switch.
-const SPORTS = { ncaaf: { name: 'NCAAF', logo: 'https://upload.wikimedia.org/wikipedia/commons/d/dd/NCAA_logo.svg', href: 'ncaaf.html#rankings' }, nfl: { name: 'NFL', logo: 'https://upload.wikimedia.org/wikipedia/en/a/a2/National_Football_League_logo.svg', href: './#rankings' }, nba: { name: 'NBA', logo: 'https://upload.wikimedia.org/wikipedia/en/0/03/National_Basketball_Association_logo.svg', href: 'nba.html#rankings' },
+const SPORTS = { ncaaf: { name: 'NCAAF', logo: 'https://upload.wikimedia.org/wikipedia/commons/d/dd/NCAA_logo.svg', href: 'ncaaf.html#rankings' }, nfl: { name: 'NFL', logo: 'https://upload.wikimedia.org/wikipedia/en/a/a2/National_Football_League_logo.svg', href: './#rankings' }, nba: { name: 'NBA', logo: 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/nba.png&w=64&h=64', href: 'nba.html#rankings' },
   ncaab: { name: 'NCAAB', logo: 'https://upload.wikimedia.org/wikipedia/commons/d/dd/NCAA_logo.svg', href: 'ncaab.html#rankings' },
-  nhl: { name: 'NHL', logo: 'https://upload.wikimedia.org/wikipedia/en/3/3a/05_NHL_Shield.svg', href: 'nhl.html#rankings' } };
+  nhl: { name: 'NHL', logo: 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/nhl.png&w=64&h=64', href: 'nhl.html#rankings' } };
 const header = (page) => {
   // The NFL, NBA and college basketball pages are standings pages; college football ranks teams.
   const sport = ['nfl', 'nba', 'nhl', 'ncaab'].includes(page) ? page : 'ncaaf', pro = sport !== 'ncaaf', base = sport === 'nfl' ? './' : sport + '.html', cur = SPORTS[sport];
@@ -160,16 +160,36 @@ const SOURCES = groups.map((g) => {
 const UPDATED = new Date(D.asOf).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
 
 // ---------- Pages ----------
-const fill = (tpl, page, extra = {}) => {
+// Search and link-preview tags for each page, from its own <title> and description: the canonical address,
+// Open Graph and a theme colour for mobile browsers.
+const SITE = 'https://markalison.github.io/';
+const URL_OF = { './ncaaf.html': 'ncaaf.html', './about.html': 'about.html', './index.html': '', './nba.html': 'nba.html', './ncaab.html': 'ncaab.html', './nhl.html': 'nhl.html' };
+const attr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+const meta = (html, out) => {
+  const title = (html.match(/<title>([^<]*)<\/title>/) || [])[1], desc = (html.match(/<meta name="description" content="([^"]*)"/) || [])[1];
+  if (!title || !desc) throw new Error(out + ': needs a <title> and a description');
+  const url = SITE + URL_OF[out];
+  return `  <link rel="canonical" href="${url}">
+  <meta name="theme-color" content="#f4f5f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#13161c" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Playoff Odds Board">
+  <meta property="og:title" content="${attr(title)}">
+  <meta property="og:description" content="${attr(desc)}">
+  <meta property="og:url" content="${url}">
+  <meta name="twitter:card" content="summary">`;
+};
+const fill = (tpl, page, extra = {}, out) => {
   let html = rd(tpl).replace('{{HEAD}}', () => HEAD).replace('{{HEADER}}', () => header(page)).replace('{{FOOTER}}', () => footer(page)).replace(/\{\{V\}\}/g, V);
   for (const [k, v] of Object.entries(extra)) html = html.replace(`{{${k}}}`, () => v);
   const left = html.match(/\{\{\w+\}\}/);
   if (left) throw new Error(`${tpl}: ${left[0]} was not filled`);
+  if (out) html = html.replace(/(<meta name="description"[^>]*>)/, (m) => m + '\n' + meta(html, out));
   return html;
 };
 // The NFL page is the site home (served at the Pages root); the CFP board lives at ncaaf.html.
-wr('./ncaaf.html', fill('./src/index.html', 'odds'));
-wr('./about.html', fill('./src/about.html', 'about', { METHOD, SOURCES, UPDATED }));
+wr('./ncaaf.html', fill('./src/index.html', 'odds', {}, './ncaaf.html'));
+wr('./about.html', fill('./src/about.html', 'about', { METHOD, SOURCES, UPDATED }, './about.html'));
 const NM = NFLD.results.all.model;
 const NFL_METHOD = [
   `Every remaining regular-season game is played out ${NFLD.sims.toLocaleString('en-US')} times. Each game is decided by the rating gap plus ${NM.hfa} points for the home team, with ${NM.gameSD} points of game randomness, and each team’s strength also drifts by ${NM.teamSD} points per simulated season.`,
@@ -178,12 +198,12 @@ const NFL_METHOD = [
   'Seven teams per conference make the playoffs. The four division winners are seeded 1-4 and the three wild cards 5-7. Only the 1 seed gets a bye, and the top remaining seed hosts each game. The Super Bowl is on a neutral field.',
   'Playoffs after a win or loss show the chance to make the playoffs if the team wins or loses its next game.'
 ].map((s) => `      <li>${s}</li>`).join('\n');
-wr('./index.html', fill('./src/nfl.html', 'nfl', { NFL_METHOD }));
+wr('./index.html', fill('./src/nfl.html', 'nfl', { NFL_METHOD }, './index.html'));
 // nfl.html stays as a redirect to the home so old links keep working.
 wr('./nfl.html', `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <title>NFL playoff odds · Playoff Odds Board</title>
-<link rel="canonical" href="./">
+<link rel="canonical" href="https://markalison.github.io/">
 <meta http-equiv="refresh" content="0; url=./#rankings">
 <script>location.replace('./' + (location.hash || '#rankings'));</script>
 </head><body></body></html>`);
@@ -195,7 +215,7 @@ const NBA_METHOD = [
   'Seeds 1-6 in each conference go straight to the playoffs. Seeds 7-10 play in: 7 hosts 8 for the 7 seed, 9 hosts 10, and the 7/8 loser hosts the 9/10 winner for the 8 seed. Every round after that is best of seven, with the better seed at home in games 1, 2, 5 and 7, and no reseeding.',
   'Playoffs after a win or loss show the chance to make the playoffs if the team wins or loses its next game.'
 ].map((s) => `      <li>${s}</li>`).join('\n');
-wr('./nba.html', fill('./src/nba.html', 'nba', { NBA_METHOD }));
+wr('./nba.html', fill('./src/nba.html', 'nba', { NBA_METHOD }, './nba.html'));
 const CM = CBD.results.all.model;
 const NCAAB_METHOD = [
   `Every remaining regular-season game is played out ${CBD.sims.toLocaleString('en-US')} times. Each game is decided by the rating gap plus ${CM.hfa} points for the home team (none on a neutral court), with ${CM.gameSD} points of game randomness, and each team’s strength also drifts by ${CM.teamSD} points per simulated season. Non-Division I opponents rate ${CM.nonD1} points.`,
@@ -204,7 +224,7 @@ const NCAAB_METHOD = [
   `A simulated committee fills the ${CM.field}-team field with the best remaining teams: each team’s strength as its season shows it, plus ${CM.wWP} points per unit of winning percentage, with ${CM.committeeSD} points of committee disagreement per simulation. The same score seeds the field on an S-curve into four regions. The four lowest at-large teams and four lowest automatic qualifiers play in the First Four. Conference separation and eligibility rules aren’t modeled.`,
   'Tournament games are on neutral courts. Make NCAA after a win or loss shows the chance to make the tournament if the team wins or loses its next game.'
 ].map((s) => `      <li>${s}</li>`).join('\n');
-wr('./ncaab.html', fill('./src/ncaab.html', 'ncaab', { NCAAB_METHOD }));
+wr('./ncaab.html', fill('./src/ncaab.html', 'ncaab', { NCAAB_METHOD }, './ncaab.html'));
 const HM = NHD.results.all.model;
 const NHL_METHOD = [
   `Every remaining regular-season game is played out ${NHD.sims.toLocaleString('en-US')} times. Each game is decided by the rating gap plus ${HM.hfa} goals for the home team, with ${HM.gameSD} goals of game randomness, and each team’s strength also drifts by ${HM.teamSD} goals per simulated season. ${Math.round(HM.otRate * 100)}% of games go to overtime or a shootout, and the loser still gets a point.`,
@@ -213,5 +233,5 @@ const NHL_METHOD = [
   'The top three in each division make the playoffs, plus two wild cards per conference. The division winner with more points plays the second wild card and the other plays the first; second plays third in each division. Every round is best of seven, with more points holding home ice in games 1, 2, 5 and 7.',
   'Playoffs after a win or loss show the chance to make the playoffs if the team wins or loses its next game.'
 ].map((s) => `      <li>${s}</li>`).join('\n');
-wr('./nhl.html', fill('./src/nhl.html', 'nhl', { NHL_METHOD }));
+wr('./nhl.html', fill('./src/nhl.html', 'nhl', { NHL_METHOD }, './nhl.html'));
 console.log(`index.html (NFL), ncaaf.html, about.html, nfl.html, nba.html, ncaab.html, nhl.html, data.js ${(dataJs.length / 1024).toFixed(0)} KB, version ${V}`);

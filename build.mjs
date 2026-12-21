@@ -17,7 +17,10 @@ const weeks = [];
 for (let w = 1; w <= 15; w++) weeks.push(await j(`${API}/scoreboard?groups=80&limit=400&week=${w}&seasontype=2&dates=${SEASON}`));
 const rankings = await CFP.withCfp(await j(`${API}/rankings`), SEASON, j);
 const standings = await j(`https://site.web.api.espn.com/apis/v2/sports/football/college-football/standings?group=80&season=${SEASON}&level=3`);
-const parsed = CFP.parseEspn({ weeks, rankings, standings });
+// The postseason (bowls and the playoff). Only the playoff is used; before the field is set it parses to null.
+const post = await j(`${API}/scoreboard?groups=80&limit=400&seasontype=3&dates=${SEASON}`).catch((e) => { console.log('No postseason scoreboard:', e.message); return null; });
+const parsed = CFP.parseEspn({ weeks, rankings, standings, post });
+if (parsed.cfp) console.log('Playoff field set:', parsed.cfp.seeds.map((t, k) => `${k + 1} ${parsed.teams[t].name}`).join(', '), '| games final', parsed.cfp.games.filter((g) => g.w >= 0).length);
 
 // ---------- Sagarin ----------
 const sagTxt = (await (await fetch('http://sagarin.com/sports/cfsend.htm', { headers: UA })).text()).replace(/<[^>]+>/g, '');
@@ -184,7 +187,7 @@ for (const mode of ['blend', 'all'].concat(models.map((m) => m.k))) {
 {
   const t0 = Date.now();
   // Before its first ranking the committee's picks are the model's alone, so past weeks leave out today's CFP ranking.
-  const past = { ...D, rankDate: null, titles: D.titles.map((t) => ({ conf: t.conf, n: t.n, d: t.d, s: 'pre', h: -1, a: -1, w: -1 })), teams: D.teams.map((t) => ({ ...t, rank: undefined })) };
+  const past = { ...D, rankDate: null, cfp: null, titles: D.titles.map((t) => ({ conf: t.conf, n: t.n, d: t.d, s: 'pre', h: -1, a: -1, w: -1 })), teams: D.teams.map((t) => ({ ...t, rank: undefined })) };
 // Preseason: last season's final FPI, pulled a third of the way to average, centred on today's Massey +
   // Sagarin average (teams without one keep today's rating). It's a ratings mode of its own, 'pre'.
   let pre = null;

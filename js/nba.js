@@ -358,7 +358,7 @@
       '<span class="mini"><button type="button" class="pick-box' + (mine ? ' pick-w' : theirs ? ' pick-l' : '') + '" data-bk="' + key + '" data-team="' + i + '" data-opp="' + opp + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' + (mine ? 'W' : theirs ? 'L' : '') + '</button></span></div>';
   }
   // 2026-27 postseason (NBA): play-in April 13-16, 2027; playoffs from April 17; NBA Finals in June.
-  var NBA_LOGO = 'https://upload.wikimedia.org/wikipedia/en/0/03/National_Basketball_Association_logo.svg';
+  var NBA_LOGO = 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/nba.png&w=64&h=64';
   var FINALS_LOGO = 'https://upload.wikimedia.org/wikipedia/commons/0/09/The_NBA_Finals_logo.svg';
   function label(c, text) { return '<span class="bk-title">' + esc(c + ' · ' + text) + '</span>'; }
   function air(when) {

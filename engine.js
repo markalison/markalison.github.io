@@ -138,6 +138,7 @@ var CFP = (function () {
       });
     });
     games.sort(function (x, y) { return x.d < y.d ? -1 : x.d > y.d ? 1 : 0; });
+    var playoff = raw.post ? parseCfp(raw.post, byId, tvOf, liveInto) : null;
     var rankDate = null, rankings = raw.rankings && raw.rankings.rankings;
     var cfp = rankings && rankings.filter(function (r) { return r.type === 'cfp'; })[0];
     if (cfp) {
@@ -149,7 +150,53 @@ var CFP = (function () {
       var poll = rankings && rankings.filter(function (r) { return r.type === k[0]; })[0];
       if (poll) poll.ranks.forEach(function (r) { var i = byId[r.team.id]; if (i != null && r.current) teams[i][k[1]] = { r: r.current, p: r.previous || 0 }; });
     });
-    return { teams: teams, fbs: fbsCount, games: games, titles: titles, rankDate: rankDate, rankLabel: cfp ? cfp.headline : null, hasCfp: !!cfp };
+    return { teams: teams, fbs: fbsCount, games: games, titles: titles, rankDate: rankDate, rankLabel: cfp ? cfp.headline : null, hasCfp: !!cfp, cfp: playoff };
+  }
+
+  // The College Football Playoff, from ESPN's postseason scoreboard: its 12 seeds (ESPN shows a playoff team's
+  // seed as its rank in these games) and each game, keyed by its place in the bracket: r1-0 is 8 v 9, r1-1 5 v 12,
+  // r1-2 7 v 10, r1-3 6 v 11; qf-0 to qf-3 hold seeds 1, 4, 2 and 3; sf-0 joins qf-0 and qf-1, sf-1 the other two;
+  // f is the final. A semifinal gets its key once a team in it is known. Null until all 12 seeds are known.
+  var CFP_R1 = { '8,9': 'r1-0', '5,12': 'r1-1', '7,10': 'r1-2', '6,11': 'r1-3' }, CFP_QF = { 1: 'qf-0', 4: 'qf-1', 2: 'qf-2', 3: 'qf-3' };
+  var CFP_LEFT = { 1: 1, 8: 1, 9: 1, 4: 1, 5: 1, 12: 1 };
+  function parseCfp(post, byId, tvOf, liveInto) {
+    var seeds = [], games = [];
+    (post.events || []).forEach(function (ev) {
+      var c = ev.competitions && ev.competitions[0], note = (c && c.notes && c.notes[0] && c.notes[0].headline) || '';
+      if (!c || !/College Football Playoff/i.test(note)) return;
+      var st = (ev.status && ev.status.type) || (c.status && c.status.type) || {}, hc = null, ac = null;
+      if (/CANCEL|POSTPONED/i.test(st.name || '')) return;
+      (c.competitors || []).forEach(function (x) { if (x.homeAway === 'home') hc = x; else ac = x; });
+      if (!hc || !ac) return;
+      var side = [hc, ac].map(function (x) {
+        var i = +x.id > 0 && byId[x.id] != null ? byId[x.id] : -1, sd = x.curatedRank && +x.curatedRank.current;
+        if (i >= 0 && sd >= 1 && sd <= 12) seeds[sd - 1] = i;
+        return i;
+      });
+      var state = st.state === 'post' || st.completed ? 'post' : st.state === 'in' ? 'in' : 'pre';
+      var addr = (c.venue && c.venue.address) || {};
+      var g = { id: String(ev.id), d: ev.date, note: note, h: side[0], a: side[1], n: c.neutralSite ? 1 : 0, s: state, w: -1, tv: tvOf(c),
+        place: (c.venue && c.venue.fullName) || '', city: [addr.city, addr.state].filter(Boolean).join(', ') };
+      if (state !== 'pre' && g.h >= 0 && g.a >= 0) { g.hs = +hc.score || 0; g.as = +ac.score || 0; }
+      if (state === 'post' && g.h >= 0 && g.a >= 0) g.w = (hc.winner === true || (hc.winner !== false && g.hs > g.as)) ? g.h : g.a;
+      else if (state === 'in') liveInto(g, ev, st);
+      games.push(g);
+    });
+    var seen = {}, ok = seeds.length === 12;
+    for (var k = 0; k < 12 && ok; k++) { if (seeds[k] == null || seen[seeds[k]]) ok = false; else seen[seeds[k]] = 1; }
+    if (!ok) return null;
+    var seedOf = {};
+    seeds.forEach(function (t, k) { seedOf[t] = k + 1; });
+    games.forEach(function (g) {
+      var sd = [seedOf[g.h], seedOf[g.a]].filter(Boolean).sort(function (x, y) { return x - y; });
+      if (/First Round/i.test(g.note)) g.key = CFP_R1[sd.join(',')] || null;
+      else if (/Quarterfinal/i.test(g.note)) g.key = CFP_QF[sd[0]] || null;
+      else if (/Semifinal/i.test(g.note)) g.key = sd.length ? (CFP_LEFT[sd[0]] ? 'sf-0' : 'sf-1') : null;
+      else if (/Championship/i.test(g.note)) g.key = 'f';
+      else g.key = null;
+    });
+    games.sort(function (x, y) { return x.d < y.d ? -1 : x.d > y.d ? 1 : 0; });
+    return { seeds: seeds, games: games };
   }
 
   // Ratings are aligned by the build step to ESPN team order.
@@ -552,7 +599,9 @@ var CFP = (function () {
     for (i = 0; i < n; i++) R[i] = ratingFor(T[i], mode, D.sources);
     // Games finished after the ratings were published still move the rating.
     // Kickoffs are UTC, so shift back 8 hours to get the US calendar day the sources use.
-    D.games.forEach(function (g) {
+    // Playoff games count here too, so a quarterfinal sees what the first round said about both teams.
+    var cfpPlayed = D.cfp ? D.cfp.games.filter(function (g) { return g.h >= 0 && g.a >= 0; }) : [];
+    D.games.concat(cfpPlayed).forEach(function (g) {
       if (g.s !== 'post' || g.hs === g.as) return; // a final with no result (postponed/cancelled at 0-0) isn't a game
       var day = new Date(Date.parse(g.d) - 288e5).toISOString().slice(0, 10);
       // The share of the models in use that haven't seen this result yet.
@@ -625,8 +674,11 @@ var CFP = (function () {
     var P = {
       D: D, mode: mode, n: n, fbs: fbs, R: R, hfa: hfa, total: total, W0: W0, L0: L0, CW0: CW0, CL0: CL0, H0: H0, sos: sos, sosMean: sosMean,
       pw: pw, pl: pl, np: np, tH: Int16Array.from(todoH), tA: Int16Array.from(todoA), tS: Float64Array.from(todoS), tP: Float64Array.from(todoP), tC: Uint8Array.from(todoC), tCur: Float64Array.from(todoCur), tF: Float64Array.from(todoF), tRootF: Float64Array.from(todoF.map(Math.sqrt)), tLive: Float64Array.from(todoLive), tLock: Int16Array.from(todoLock), gameIdx: gameIdx,
-      nextGame: nextGame, remainCount: remainCount, titles: titles, CH0: CH0, fcsW0: fcsW0, lastConfK: lastConfK, lastLost0: lastLost0, rankFinal: rankFinal, isP4: isP4, isG6: isG6, ND: ND, anchor: new Float64Array(n)
+      nextGame: nextGame, remainCount: remainCount, titles: titles, CH0: CH0, fcsW0: fcsW0, lastConfK: lastConfK, lastLost0: lastLost0, rankFinal: rankFinal, isP4: isP4, isG6: isG6, ND: ND, anchor: new Float64Array(n),
+      // Once the playoff field is announced: its seeds, and the winner of each bracket game already played.
+      cfpSeeds: D.cfp ? Int16Array.from(D.cfp.seeds) : null, cfpWin: {}
     };
+    if (D.cfp) D.cfp.games.forEach(function (g) { if (g.key && g.w >= 0) P.cfpWin[g.key] = g.w; });
     computeAnchor(P);
     return P;
   }
@@ -887,6 +939,13 @@ var CFP = (function () {
       if (aq[t]) sd[sc++] = t;
       else if (open > 0) { sd[sc++] = t; open--; }
     }
+    // Once the field is announced it is what it is: its seeds, with the conference champions in it as auto bids.
+    if (P.cfpSeeds) {
+      aq.fill(0);
+      for (i = 0; i < 12; i++) sd[i] = P.cfpSeeds[i];
+      for (i = 0; i < P.titles.length; i++) aq[this.titleWin[i]] = 1;
+      for (i = 0; i < fbs; i++) if (aq[i] && P.cfpSeeds.indexOf(i) < 0) aq[i] = 0;
+    }
     this.aqFlags = aq;
     return sd;
   };
@@ -894,10 +953,15 @@ var CFP = (function () {
   // Plays the bracket: 5v12, 8v9, 6v11, 7v10; then 1,4,2,3 enter. No reseeding.
   Sim.prototype.bracket = function () {
     var P = this.P, sd = this.seeds, R = P.R, e = this.eps, self = this;
-    function pick(a, b, home) { return R[a] - R[b] + e[a] - e[b] + (home ? P.hfa : 0) + self.g() * M.gameSD > 0 ? a : b; }
-    var a512 = pick(sd[4], sd[11], 1), a89 = pick(sd[7], sd[8], 1), a611 = pick(sd[5], sd[10], 1), a710 = pick(sd[6], sd[9], 1);
-    var q1 = pick(sd[0], a89, 0), q4 = pick(sd[3], a512, 0), q2 = pick(sd[1], a710, 0), q3 = pick(sd[2], a611, 0);
-    return pick(pick(q1, q4, 0), pick(q2, q3, 0), 0);
+    // k is the game's place in the bracket (see parseCfp); a game already played keeps its winner.
+    var won = P.cfpWin || {};
+    function pick(k, a, b, home) {
+      if (won[k] != null) return won[k];
+      return R[a] - R[b] + e[a] - e[b] + (home ? P.hfa : 0) + self.g() * M.gameSD > 0 ? a : b;
+    }
+    var a89 = pick('r1-0', sd[7], sd[8], 1), a512 = pick('r1-1', sd[4], sd[11], 1), a710 = pick('r1-2', sd[6], sd[9], 1), a611 = pick('r1-3', sd[5], sd[10], 1);
+    var q1 = pick('qf-0', sd[0], a89, 0), q4 = pick('qf-1', sd[3], a512, 0), q2 = pick('qf-2', sd[1], a710, 0), q3 = pick('qf-3', sd[2], a611, 0);
+    return pick('f', pick('sf-0', q1, q4, 0), pick('sf-1', q2, q3, 0), 0);
   };
 
   // ---------- Runs ----------

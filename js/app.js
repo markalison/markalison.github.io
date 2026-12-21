@@ -67,6 +67,8 @@
 
   function pct(v, sims) {
     if (v == null) return '—';
+    // Once the playoff field is set, a 0 or 1 is a fact (in or out, eliminated or champion), not a rounded chance.
+    if (D.cfp && (v === 0 || v === 1)) return v ? '100%' : '0%';
     if (v <= 0.0005) return '<0.1%';
     if (v >= 0.9995) return '>99.9%';
     return (v * 100).toFixed(v >= 0.1 && v < 0.9 ? 0 : 1) + '%';
@@ -225,7 +227,8 @@
       th('conf', 'Conf.', 'l c-cn') + '</th>' +
       th('rec', 'Rec', 'c-rec') + '</th>' +
       th('index', '<abbr title="' + esc(modeName()) + ' rating as last published">Index</abbr>', 'c-idx tc') + '</th>' +
-      (weekInfo().ccg ? '<th class="pick c-pick" title="Conference championship games: pick a team to win its conference championship if it gets there">CCG</th>' :
+      (D.cfp ? '<th class="pick c-pick" title="Each playoff team’s game: the score while it is played, its next opponent, or how its last game ended">CFP</th>' :
+        weekInfo().ccg ? '<th class="pick c-pick" title="Conference championship games: pick a team to win its conference championship if it gets there">CCG</th>' :
         '<th class="pick c-pick" title="Each team’s game in week ' + tableWeek() + ': a pick box until it ends, with the score while it is played, then the result">Wk ' + tableWeek() + '</th>') +
       // Conference first, then the playoff: Make conf, Win conf, 1st rd bye, Make CFP, Win CFP.
       th('ccg', '<abbr title="Chance to play in the conference championship game">Make conf</abbr>', 'c-ccg sec') + '</th>' +
@@ -364,7 +367,27 @@
   // Each team's game in that week: a W/L pick box until the game ends, with the current score under it while
   // it is being played, then its result and score. A team
   // with no game that week (a bye) gets a blank cell.
+  // The playoff column, once the field is set: a team's game under way, else its next game once the opponent is
+  // known, else how its last game ended. Teams outside the field get a blank cell.
+  function cfpCell(x) {
+    var mine = D.cfp.games.filter(function (g) { return g.h === x.i || g.a === x.i; });
+    var live = mine.filter(function (g) { return g.s === 'in'; })[0];
+    var next = mine.filter(function (g) { return g.s === 'pre' && g.w < 0 && g.h >= 0 && g.a >= 0; })[0];
+    var last = mine.filter(function (g) { return g.w >= 0; }).pop();
+    var g = live || next || last;
+    if (!g) return '';
+    var home = g.h === x.i, opp = D.teams[home ? g.a : g.h], vs = (home || g.n ? 'vs ' : '@') + esc(opp.ab || opp.name);
+    var my = home ? g.hs : g.as, their = home ? g.as : g.hs;
+    if (live) return '<div class="nx-cell">' + liveScore(x, opp, my, their, g.st) + '<span class="nx-vs">' + vs + '</span></div>';
+    if (next) {
+      var day = new Date(g.d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
+      return '<div class="nx-cell" title="' + esc(x.t.name + ' plays ' + opp.name + ', ' + day) + '"><span class="nx-res">' + esc(day) + '</span><span class="nx-vs">' + vs + '</span></div>';
+    }
+    var won = g.w === x.i, label = x.t.name + (won ? ' beat ' : ' lost to ') + opp.name + ' ' + my + '–' + their;
+    return '<div class="nx-cell" title="' + esc(label) + '"><span class="nx-res" aria-label="' + esc(label) + '"><b class="res ' + (won ? 'res-w' : 'res-l') + '">' + (won ? 'W' : 'L') + '</b>' + my + '–' + their + '</span><span class="nx-vs" aria-hidden="true">' + vs + '</span></div>';
+  }
   function weekCell(x) {
+    if (D.cfp) return cfpCell(x);
     var info = weekInfo();
     if (info.ccg) return ccgCell(x);
     var g = weekGame(x, info.wk);
@@ -883,7 +906,7 @@
   }
   // The Proj. column only matters in the run-up to a ranking release: Sunday 6 AM to Tuesday 9 PM Eastern.
   function projOn() {
-    if (!D.rankDate) return false;
+    if (!D.rankDate || D.cfp) return false; // once the field is set there's no next ranking to project
     var p = {};
     new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(new Date())
       .forEach(function (x) { p[x.type] = x.value; });
@@ -952,6 +975,13 @@
   // before that the likeliest field from the simulations.
   function projectedField() {
     var all = buildRows().sort(function (a, b) { return b.r.cfp - a.r.cfp; });
+    // Once ESPN lists the field (D.cfp), the bracket is the real one.
+    if (D.cfp) {
+      var row = {}, inCfp = {};
+      all.forEach(function (x) { row[x.i] = x; });
+      D.cfp.seeds.forEach(function (i) { inCfp[i] = 1; });
+      return { all: all, field: D.cfp.seeds.map(function (i) { return row[i]; }), rest: all.filter(function (x) { return !inCfp[x.i]; }), real: true };
+    }
     var ranked = rankedField(all);
     if (ranked) {
       var inField = {};
@@ -994,13 +1024,15 @@
   // A team or a not-yet-known slot. Seeds only: later rounds show which game feeds them.
   function tbd(label) { return { tbd: label }; }
   // st.bkPicks maps a game key (r1-0 ... f) to the seed the viewer picked to win it.
-  function bracketRow(key, slot, opp, cls, chance, host) {
+  // score: the team's points in a game played or under way, shown in place of its chance; such a game takes no pick.
+  function bracketRow(key, slot, opp, cls, chance, host, score) {
     if (slot.tbd) {
       return '<div class="bk-team tbd" aria-label="To be decided: ' + esc(slot.tbd) + '"></div>';
     }
+    var shown = score != null ? '<b class="bk-score">' + score + '</b>' : chance == null ? '' : Math.round(chance * 100) + '%';
     var inner = '<span class="bk-seed">' + slot.seed + '</span>' + logo(slot.x.t, 22) +
-      '<span class="bk-name">' + teamLink(slot.x.i, esc(slot.x.t.name)) + '</span><span class="bk-p">' + (chance == null ? '' : Math.round(chance * 100) + '%') + '</span>';
-    if (opp.tbd) return '<div class="bk-team' + (cls ? ' ' + cls : '') + '">' + inner + '</div>';
+      '<span class="bk-name">' + teamLink(slot.x.i, esc(slot.x.t.name)) + '</span><span class="bk-p">' + shown + '</span>';
+    if (opp.tbd || score != null) return '<div class="bk-team' + (cls ? ' ' + cls : '') + '">' + inner + '</div>';
     var picked = st.bkPicks[key] === slot.seed, lost = st.bkPicks[key] === opp.seed;
     var label = picked ? slot.x.t.name + ' picked to win. Press to pick a loss' : lost ? slot.x.t.name + ' picked to lose. Press to clear the pick' : 'No pick for ' + slot.x.t.name + ' vs ' + opp.x.t.name + '. Press to pick a win';
     // The same box as the Rankings table: W for the team you picked, L for its opponent, empty otherwise.
@@ -1012,20 +1044,52 @@
   // wins as often as its chance, so upsets happen. A run is kept until it's simulated again.
   function roll(key) { if (st.bkRoll[key] == null) st.bkRoll[key] = Math.random(); return st.bkRoll[key]; }
   // Win chances show for every decided game. A winner carries its chance of getting this far.
+  // A playoff game already played (or under way) shows its score, and a played one is decided by its result.
   function bracketGame(key, hi, lo, home, feeds, where) {
-    var known = !hi.tbd && !lo.tbd;
+    var known = !hi.tbd && !lo.tbd, real = known ? cfpGame(key) : null;
+    if (real && !((real.h === hi.x.i && real.a === lo.x.i) || (real.h === lo.x.i && real.a === hi.x.i))) real = null;
+    var played = !!real && real.w >= 0, scored = !!real && (played || real.s === 'in');
+    if (scored) { delete st.bkPicks[key]; where = realLine(real, where); }
+    else if (real) where = realLine(real, where);
     var pickSeed = st.bkPicks[key], picked = known ? (pickSeed === hi.seed ? hi : pickSeed === lo.seed ? lo : null) : null;
     // A pick whose team is no longer in this game (an earlier pick changed) is dropped, so it can't return unseen.
     if (pickSeed != null && !picked) delete st.bkPicks[key];
-    var p = known && (st.bkSim || picked) ? winChance(hi.x, lo.x, home) : null;
-    var win = picked || (p != null ? (roll(key) < p ? hi : lo) : null);
-    var html = '<article class="bk-game">' + (where ? '<p class="bk-where">' + where + '</p>' : '') + '<div class="bk-box">' +
-      bracketRow(key, hi, lo, win ? (win === hi ? 'win' : 'lose') : '', p, home) +
-      bracketRow(key, lo, hi, win ? (win === lo ? 'win' : 'lose') : '', p == null ? null : 1 - p, false) +
+    var p = !scored && known && (st.bkSim || picked) ? winChance(hi.x, lo.x, home) : null;
+    var win = played ? (real.w === hi.x.i ? hi : lo) : picked || (p != null ? (roll(key) < p ? hi : lo) : null);
+    var pts = function (slot) { return scored ? (real.h === slot.x.i ? real.hs : real.as) : null; };
+    var html = '<article class="bk-game' + (played ? ' bk-final' : scored ? ' bk-live' : '') + '">' + (where ? '<p class="bk-where">' + where + '</p>' : '') + '<div class="bk-box">' +
+      bracketRow(key, hi, lo, win ? (win === hi ? 'win' : 'lose') : '', p, home, pts(hi)) +
+      bracketRow(key, lo, hi, win ? (win === lo ? 'win' : 'lose') : '', p == null ? null : 1 - p, false, pts(lo)) +
       '</div></article>';
     if (!win) return { winner: tbd(feeds), html: html };
-    var chance = win === hi ? p : 1 - p;
+    var chance = played ? 1 : win === hi ? p : 1 - p;
     return { winner: { seed: win.seed, x: win.x, path: (win.path || 1) * chance }, html: html };
+  }
+  // The real playoff game in bracket slot key (see engine.js parseCfp), or null.
+  function cfpGame(key) {
+    var gs = D.cfp ? D.cfp.games : [];
+    for (var k = 0; k < gs.length; k++) if (gs[k].key === key) return gs[k];
+    return null;
+  }
+  // A real game's line: its bowl (or host) and, for a game to come, its kickoff and networks; "Final" once played.
+  function realLine(g, fallback) {
+    var bowl = bowlOf(g.note), place = bowl ? bowlChip(bowl) : g.h >= 0 ? '<span>At ' + esc(D.teams[g.h].name) + '</span>' : '';
+    var tv = (g.tv || []).map(function (nm) { return NET_KEY[String(nm).toLowerCase()]; }).filter(Boolean);
+    if (g.w >= 0) return '<span class="bk-place">' + place + '</span><span class="bk-air"><b>Final</b></span>';
+    if (g.s === 'in') return '<span class="bk-place">' + place + '</span><span class="bk-air"><b class="bk-live-st">' + esc(g.st || 'Live') + '</b>' + netLogos(tv) + '</span>';
+    return place ? gameLine(tv, etWhen(g.d), place) : fallback;
+  }
+  var NET_KEY = { espn: 'ESPN', abc: 'ABC', tnt: 'TNT', trutv: 'truTV', 'hbo max': 'HBOMax', max: 'HBOMax' };
+  function bowlOf(note) {
+    var m = /(Fiesta|Peach|Rose|Cotton|Orange|Sugar)/i.exec(note || '');
+    return m ? m[1].toLowerCase() : /National Championship/i.test(note || '') ? 'title' : null;
+  }
+  // "Sat, Dec 19 · 8:00 PM" in Eastern time.
+  function etWhen(iso) {
+    var p = {};
+    new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+      .formatToParts(new Date(iso)).forEach(function (x) { p[x.type] = x.value; });
+    return p.weekday + ', ' + p.month + ' ' + p.day + ' · ' + p.hour + ':' + p.minute + ' ' + p.dayPeriod;
   }
   // 2026-27 playoff schedule, from the CFP's broadcast schedule (times Eastern).
   // Fixed: the Fiesta Bowl quarterfinal (Dec 30), the Orange and Sugar semifinals and the title game.
@@ -1107,10 +1171,11 @@
   // Fixed bracket, no reseeding: 1 plays the 8/9 winner, 4 plays 5/12, 2 plays 7/10, 3 plays 6/11.
   function renderBracket() {
     var pf = projectedField(), field = pf.field, sim = !!st.bkSim;
+    $('bracket-title').textContent = pf.real ? 'Playoff bracket' : 'Projected bracket';
     $('bk-sim').setAttribute('aria-pressed', sim);
     $('bk-sim').textContent = sim ? 'Simulate again' : 'Simulate games';
     $('bk-off').hidden = !sim;
-    $('bracket-note').textContent = (pf.byRank ? 'Seeded from our projection of the final CFP ranking. ' : '') + (sim
+    $('bracket-note').textContent = (pf.real ? 'Played games show the score. ' : pf.byRank ? 'Seeded from our projection of the final CFP ranking. ' : '') + (sim
       ? 'One random run of the games: each team wins as often as its chance, so upsets happen. Games you pick stay as picked.'
       : 'Select a team to advance it. Each game you decide shows both teams’ chance to win, from their ratings.');
     if (field.length < 12) { $('bracket').innerHTML = ''; return; }
@@ -1285,6 +1350,33 @@
       '</div>' +
     '</article>';
   }
+  // A playoff game on the Scores page: its round and bowl, the score once it starts, each team's chance to win
+  // it and to win the title. Teams not yet known are TBD. The Bracket page is where games are picked.
+  var CFP_WK = 99; // the Scores strip's key for the playoff
+  var ROUND_NAME = { r1: 'First round', qf: 'Quarterfinal', sf: 'Semifinal', f: 'National Championship' };
+  function playoffCard(g) {
+    var over = g.w >= 0, live = g.s === 'in' && !over, set = g.h >= 0 && g.a >= 0, R = res(), M = CFP.M, hp = null;
+    if (set && !over) {
+      var sp = R.rating[g.h] - R.rating[g.a] + (g.n ? 0 : (D.sources.hfa[st.mode] || 2.5)), f = live ? g.frac || 1 : 1, cur = live ? (g.hs - g.as) : 0;
+      hp = CFP.phi((cur + f * sp) / Math.sqrt(f * M.gameSD * M.gameSD + f * f * 2 * M.teamSD * M.teamSD));
+    }
+    var round = g.key ? ROUND_NAME[g.key.split('-')[0]] : /Semifinal/i.test(g.note) ? 'Semifinal' : 'Playoff';
+    var bowl = (/(Fiesta|Peach|Rose|Cotton|Orange|Sugar) Bowl/i.exec(g.note || '') || [])[0];
+    var when = new Date(g.d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
+    var top = live ? '<span class="lg-live"><b><span class="lg-clock">' + esc(g.st || 'Live') + '</span></b></span>' : over ? '<span class="lg-live"><span class="final-pill">FINAL</span></span>' : '<b class="lg-kickoff">' + when + ', ' + etTime(g.d) + ' ET</b>';
+    var scored = live || over;
+    function row(i) {
+      if (i < 0) return '<div class="lg-team lg-tbd"><span>TBD</span></div>' + (scored ? '<div></div>' : '') + '<div class="lg-num">—</div><div class="lg-num">—</div>';
+      var t = D.teams[i], r = R.teams[i], sc = i === g.h ? g.hs : g.as, ot = i === g.h ? g.as : g.hs, seed = D.cfp.seeds.indexOf(i) + 1;
+      return '<div class="lg-team">' + logo(t, 22) + '<span>' + teamLink(i, '<small class="lg-rank">' + seed + '</small>' + esc(t.ab || t.name)) + ' <small class="lg-rec">(' + record(i).text + ')</small></span></div>' +
+        (scored ? '<div class="lg-score' + (sc >= ot ? ' lead' : '') + '">' + (sc == null ? '' : sc) + '</div>' : '') +
+        '<div class="lg-num">' + (over ? (g.w === i ? 'W' : 'L') : hp == null ? '—' : Math.round((i === g.h ? hp : 1 - hp) * 100) + '%') + '</div>' +
+        '<div class="lg-cfp" style="--p:' + r.title.toFixed(3) + '">' + pct(r.title) + '</div>';
+    }
+    return '<article class="lg lg-title' + (live ? ' on' : '') + '"><div class="lg-top"><b>' + esc(round + (bowl ? ' · ' + bowl : '')) + '</b>' +
+      (over ? '' : '<span class="tv-list net-logos">' + (g.tv && g.tv.length ? tvBadges(g.tv) : '<span class="tv-name tv-tba">TV TBA</span>') + '</span>') + '</div><p class="lg-site">' + top + (g.place ? '<span>' + esc(g.place) + '</span>' : '') + '</p>' +
+      '<div class="lg-rows title-rows cfp-rows' + (scored ? ' scored' : '') + (over ? ' over' : '') + '"><span></span>' + (scored ? '<span class="h">Score</span>' : '') + '<span class="h">' + (over ? '' : 'Win') + '</span><span class="h">Win CFP</span>' + [g.a, g.h].map(row).join('') + '</div></article>';
+  }
   // A conference title game on the Scores page. A team is named once it has clinched; until then its row is TBD,
   // with the likeliest teams (by this site's simulations) under the rows.
   function titleCard(tg) {
@@ -1365,6 +1457,7 @@
   // after Saturday's games, rather than waiting for next week's first kickoff.
   function scoreWeek() {
     var now = Date.now();
+    if (D.cfp) return CFP_WK; // the playoff is all that's left
     return CFP.tableWeek(D.games.filter(function (g) { return g.h < D.fbs || g.a < D.fbs; }), D.titles, now, function (g) { return Date.parse(g.d) < now - 5 * 3600000 ? 'post' : g.s; }).wk;
   }
   // The weeks on the Scores page, with their date range, e.g. "Week 10 · Nov 3–7".
@@ -1384,14 +1477,21 @@
       if (t.d < w.first) w.first = t.d;
       if (t.d > w.last) w.last = t.d;
     });
+    // The playoff, once its field is set, as one more entry.
+    if (D.cfp) D.cfp.games.forEach(function (g) {
+      var w = m[CFP_WK] = m[CFP_WK] || { wk: CFP_WK, cfp: true, first: g.d, last: g.d };
+      if (g.d < w.first) w.first = g.d;
+      if (g.d > w.last) w.last = g.d;
+    });
     return Object.keys(m).map(function (k) { return m[k]; }).sort(function (x, y) { return x.wk - y.wk; });
   }
   function weekLabel(w) {
     function md(d) { return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' }); }
     var a = md(w.first), b = md(w.last);
-    if (a === b) return 'Week ' + w.wk + ' · ' + a;
+    var name = w.cfp ? 'Playoff' : w.ccg ? 'Championship week' : 'Week ' + w.wk;
+    if (a === b) return name + ' · ' + a;
     if (a.split(' ')[0] === b.split(' ')[0]) b = b.split(' ')[1];
-    return (w.ccg ? 'Championship week' : 'Week ' + w.wk) + ' · ' + a + '–' + b;
+    return name + ' · ' + a + '–' + b;
   }
   // Live games first, then games still to come, then finals, for the chosen week; each group by start time
   // (the default) or by playoff impact.
@@ -1410,8 +1510,8 @@
       var w = weeks[at + k], cls = Math.abs(k) === 3 ? ' far' : Math.abs(k) === 2 ? ' mid' : '';
       if (!w) { cells += '<button type="button" class="day-btn' + cls + '" disabled aria-hidden="true" tabindex="-1"></button>'; continue; }
       var n = count(w.wk);
-      cells += '<button type="button" class="day-btn' + cls + (w.wk === curWk ? ' today' : '') + '" data-week="' + w.wk + '" aria-pressed="' + (k === 0) + '" aria-label="' + esc('Week ' + w.wk + ', ' + range(w) + (w.wk === curWk ? ' (current)' : '')) + '">' +
-        '<span class="dw">' + (w.ccg ? 'Conf. champ.' : 'Week ' + w.wk) + '</span><span class="dd">' + esc(range(w)) + '</span><span class="dc">' + n + (n === 1 ? ' game' : ' games') + '</span></button>';
+      cells += '<button type="button" class="day-btn' + cls + (w.wk === curWk ? ' today' : '') + '" data-week="' + w.wk + '" aria-pressed="' + (k === 0) + '" aria-label="' + esc((w.cfp ? 'Playoff' : w.ccg ? 'Conference championships' : 'Week ' + w.wk) + ', ' + range(w) + (w.wk === curWk ? ' (current)' : '')) + '">' +
+        '<span class="dw">' + (w.cfp ? 'Playoff' : w.ccg ? 'Conf. champ.' : 'Week ' + w.wk) + '</span><span class="dd">' + esc(range(w)) + '</span><span class="dc">' + n + (n === 1 ? ' game' : ' games') + '</span></button>';
     }
     el.innerHTML = arrow(-1) + '<div class="day-cells">' + cells + '</div>' + arrow(1);
   }
@@ -1428,7 +1528,7 @@
     var sel = st.sbWeek != null && weeks.some(function (w) { return w.wk === st.sbWeek; }) ? st.sbWeek : current;
     // The week strip sits on top, with the Conference and Sort row under it and the week's games below.
     renderWeekStrip(weekStripEl(document.querySelector('#page-scoreboard .sb-bar'), $('sb-week').closest('.filters')), weeks, sel, current,
-      function (wk) { return D.games.filter(function (g) { return g.wk === wk && (g.h < D.fbs || g.a < D.fbs); }).length + (wk === CFP.ccgWeek(D.games, D.titles) ? D.titles.length : 0); });
+      function (wk) { return wk === CFP_WK ? D.cfp.games.length : D.games.filter(function (g) { return g.wk === wk && (g.h < D.fbs || g.a < D.fbs); }).length + (wk === CFP.ccgWeek(D.games, D.titles) ? D.titles.length : 0); });
     $('sb-week').innerHTML = weeks.map(function (w) {
       return '<option value="' + w.wk + '"' + (w.wk === sel ? ' selected' : '') + '>' + esc(weekLabel(w)) + (w.wk === current ? ' (current)' : '') + '</option>';
     }).join('');
@@ -1497,6 +1597,18 @@
         return '<div class="live-group"><h4>' + new Date(dm[k][0].d).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'America/New_York' }) + '</h4><div class="live-grid">' + dm[k].map(titleCard).join('') + '</div></div>';
       }).join('');
     }
+    // The playoff: games by day, live first. The conference filter keeps games with one of its teams.
+    if (sel === CFP_WK) {
+      var cg = D.cfp.games.filter(function (g) { return !sbConf || [g.h, g.a].some(function (i) { return i >= 0 && (sbGroup ? inGroup(D.teams[i], sbGroup) : D.teams[i].conf === sbConf); }); }).sort(kickoff);
+      var on = cg.filter(function (g) { return g.s === 'in' && !(g.w >= 0); }), pk = [], pm = {};
+      cg.filter(function (g) { return on.indexOf(g) < 0; }).forEach(function (g) { var k = etDay(g.d); if (!pm[k]) { pm[k] = []; pk.push(k); } pm[k].push(g); });
+      var cardGroup = function (title, gs) { return '<div class="live-group"><h4>' + title + '</h4><div class="live-grid">' + gs.map(playoffCard).join('') + '</div></div>'; };
+      $('live-board').innerHTML = (on.length ? cardGroup('In progress', on) : '') + pk.map(function (k) {
+        var gs = pm[k], fin = gs.every(function (g) { return g.w >= 0; });
+        return cardGroup(new Date(gs[0].d).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'America/New_York' }) + (fin ? ' · Final' : ''), gs);
+      }).join('') || '<p class="live-empty">No ' + who + 'teams in the playoff.</p>';
+      return;
+    }
     $('live-board').innerHTML = ccgHtml +
       (live.length || later.length || done.length ?
         group(live.length ? 'In progress' : '', live, note) + byDay(later, '', live.length ? '' : note) + byDay(done, 'Final', live.length || later.length ? '' : note) :
@@ -1535,7 +1647,7 @@
     // Each view gets its own title and intro.
     var hist = !!team && st.teamView === 'history';
     document.title = team ? team.name + (hist ? ' history' : ' playoff odds') + ' · Playoff Odds Board' : PAGES[p];
-    $('page-title').textContent = team ? team.name + (hist ? ' history' : ' playoff odds') : INTRO[p][0];
+    $('page-title').textContent = team ? team.name + (hist ? ' history' : ' playoff odds') : p === 'playoff' && D.cfp ? 'College Football Playoff' : INTRO[p][0];
     if (p === 'conf') {
       var cn = ck ? confName(ck) : 'College football';
       document.title = (ck ? cn + ' football' : cn) + ' standings and playoff odds · Playoff Odds Board';
@@ -1563,7 +1675,9 @@
   });
   function renderStatus() {
     var as = new Date(D.asOf).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
-    var left = D.games.filter(function (g) { return g.s !== 'post'; }).length, inp = D.games.filter(function (g) { return g.s === 'in'; }).length;
+    // Games left: the regular season and title games, then the playoff once its field is set.
+    var all = D.games.concat(D.cfp ? D.cfp.games : []);
+    var left = all.filter(function (g) { return g.s !== 'post' && !(g.w >= 0); }).length, inp = all.filter(function (g) { return g.s === 'in'; }).length;
     var liveMsg = st.live === 'on' ? '<b>Live ESPN data</b> loaded ' + as + ' ET' :
       st.live === 'blocked' ? '<b>Couldn’t reach ESPN.</b> Showing the saved data from ' + as + ' ET' :
       st.live === 'pending' ? '<b>Checking ESPN…</b> Showing the saved data from ' + as + ' ET' :
@@ -1575,6 +1689,7 @@
     var n = Object.keys(st.picks).length;
     $('picks-bar').innerHTML = n
       ? '<span><b>' + n + (n === 1 ? ' game' : ' games') + ' picked.</b> All odds assume ' + (n === 1 ? 'that result' : 'those results') + '.' + rkNote() + '</span><button class="btn" id="clear-picks" type="button">Clear picks</button>'
+      : D.cfp ? '<span>The playoff field is set. <b>CFP</b> shows each playoff team\u2019s next game or how its last one ended; pick or simulate the rest on the Bracket page.' + rkNote() + '</span>'
       : '<span>Press a team\u2019s box to cycle its game this week through <b>W</b>, <b>L</b> and blank. Its opponent gets the opposite result, and all odds update. Finished games show the result.' + rkNote() + '</span>';
   }
   function renderAll() { renderPicksBar(); renderStatus(); renderLive(); renderField(); renderBracket(); renderTable(); renderTeam(); }
@@ -1671,9 +1786,13 @@
         }));
       })(w);
       var fpi = auto ? null : get('https://site.web.api.espn.com/apis/fitt/v3/sports/football/college-football/powerindex?season=' + D.season + '&limit=200&region=us&lang=en').catch(function () { return null; });
-      return Promise.all([Promise.all(wk), kept(liveRaw.standings, 'https://site.web.api.espn.com/apis/v2/sports/football/college-football/standings?group=80&season=' + D.season + '&level=3'), fpi]).then(function (x) {
+      // The postseason scoreboard, for the playoff, once the title games are done.
+      var post = D.cfp || (D.titles.length && D.titles.every(function (t) { return t.w >= 0; }))
+        ? get(API + '/scoreboard?groups=80&limit=400&seasontype=3&dates=' + D.season).catch(function () { return null; }) : null;
+      return Promise.all([Promise.all(wk), kept(liveRaw.standings, 'https://site.web.api.espn.com/apis/v2/sports/football/college-football/standings?group=80&season=' + D.season + '&level=3'), fpi, post]).then(function (x) {
         liveRaw.standings = x[1];
-        var fresh = CFP.parseEspn({ weeks: x[0], rankings: rankings, standings: x[1] });
+        var fresh = CFP.parseEspn({ weeks: x[0], rankings: rankings, standings: x[1], post: x[3] });
+        if (!fresh.cfp && D.cfp && !x[3]) fresh.cfp = D.cfp; // the postseason fetch failed: keep what we had
         var byId = {}; D.teams.forEach(function (t) { byId[t.id] = t; });
         fresh.teams.forEach(function (t) {
           var old = byId[t.id];
@@ -1690,7 +1809,8 @@
         // Title games: who has clinched, the matchup, the score.
         var titleSig = function (d) { return JSON.stringify(d.titles.map(function (t) { return [t.conf, t.s, t.hs, t.as, t.st, t.tv].concat([t.h, t.a, t.w].concat(t.clinch || []).map(function (i) { return i >= 0 ? d.teams[i].id : ''; })); })); };
         var count = function (d, s) { return d.games.filter(function (g) { return g.s === s; }).length; };
-        var changed = count(fresh, 'post') !== count(D, 'post') || count(fresh, 'in') > 0 || count(D, 'in') > 0 || fresh.rankDate !== D.rankDate || titleSig(fresh) !== titleSig(D);
+        var cfpSig = function (d) { return JSON.stringify(d.cfp ? d.cfp.games.map(function (g) { return [g.key, g.s, g.hs, g.as, g.st, g.h >= 0 ? d.teams[g.h].id : '', g.a >= 0 ? d.teams[g.a].id : '']; }) : null); };
+        var changed = count(fresh, 'post') !== count(D, 'post') || count(fresh, 'in') > 0 || count(D, 'in') > 0 || fresh.rankDate !== D.rankDate || titleSig(fresh) !== titleSig(D) || cfpSig(fresh) !== cfpSig(D);
         if (!changed) {
           st.live = 'same';
           st.quiet = false;
@@ -1711,7 +1831,8 @@
   // Check again only when a game is on, or should have kicked off by now.
   function gamesActive() {
     var now = Date.now();
-    return D.games.concat(D.titles).some(function (g) { return g.s === 'in' || (g.s === 'pre' && Date.parse(g.d) <= now); });
+    var cfp = D.cfp ? D.cfp.games.filter(function (g) { return g.h >= 0 && g.a >= 0; }) : [];
+    return D.games.concat(D.titles, cfp).some(function (g) { return g.s === 'in' || (g.s === 'pre' && Date.parse(g.d) <= now); });
   }
   setInterval(function () {
     if (!document.hidden && !st.pendingD && gamesActive()) tryLive(true);

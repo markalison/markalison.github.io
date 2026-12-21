@@ -5,7 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const CFP = createRequire(import.meta.url)('../engine.js');
-const { D } = JSON.parse(readFileSync(new URL('../data.json', import.meta.url)));
+// data.json is whatever the last local build left (it isn't committed), so the season is reset to a fixed
+// point first: the last regular week (13) and every title game still to play, and no playoff field yet.
+const RAW = JSON.parse(readFileSync(new URL('../data.json', import.meta.url))).D;
+const unplayed = (g) => { const x = { ...g, s: 'pre', w: -1 }; delete x.hs; delete x.as; delete x.frac; delete x.ot; delete x.st; return x; };
+const D = { ...RAW, cfp: null, games: RAW.games.map((g) => (g.wk >= 13 ? unplayed(g) : g)), titles: RAW.titles.map((t) => ({ ...unplayed(t), h: -1, a: -1, clinch: [] })) };
 
 const at = (s) => Date.parse(s);
 // The season as it would look at time now: games that kicked off over 4 hours earlier are final, games under
@@ -185,4 +189,60 @@ test('the projected ranking counts conference title games', () => {
   assert.equal(pr.since, 1, 'the title game is counted as played');
   assert.ok(pr.rank[fav] > D.teams[fav].rank, 'the favourite drops after losing its title game');
   assert.ok(pr.rank[dog] < D.teams[dog].rank, 'the underdog rises after winning it');
+});
+
+// ---- the playoff, once ESPN lists the field
+// A postseason scoreboard as ESPN sends it: teams 1-12 are seeds 1-12 (shown as each team's rank).
+function postseason(r1Winner9) {
+  const team = (s) => ({ id: String(s), homeAway: '', team: { id: String(s), location: 'Seed ' + s }, curatedRank: { current: s } });
+  const ev = (id, note, hi, lo, state, hs, as) => ({
+    id, date: '2026-12-19T20:00Z', status: { type: { state, completed: state === 'post', name: state === 'post' ? 'STATUS_FINAL' : 'STATUS_SCHEDULED' } },
+    competitions: [{ notes: [{ headline: note }], neutralSite: !/First Round/.test(note), venue: { fullName: 'Stadium', address: { city: 'City', state: 'ST' } },
+      competitors: [{ ...team(hi), homeAway: 'home', score: String(hs ?? 0) }, { ...team(lo), homeAway: 'away', score: String(as ?? 0) }] }]
+  });
+  const tbd = (id, note) => ({ id, date: '2027-01-15T00:30Z', status: { type: { state: 'pre', name: 'STATUS_SCHEDULED' } },
+    competitions: [{ notes: [{ headline: note }], neutralSite: true, competitors: [{ id: '-1', homeAway: 'home', team: { id: '-1' } }, { id: '-2', homeAway: 'away', team: { id: '-2' } }] }] });
+  return { events: [
+    ev('1', 'College Football Playoff First Round Game', 8, 9, 'post', r1Winner9 ? 10 : 30, r1Winner9 ? 27 : 7),
+    ev('2', 'College Football Playoff First Round Game', 5, 12, 'pre'), ev('3', 'College Football Playoff First Round Game', 7, 10, 'pre'),
+    ev('4', 'College Football Playoff First Round Game', 6, 11, 'pre'),
+    ev('5', 'College Football Playoff Quarterfinal at the Rose Bowl', 1, r1Winner9 ? 9 : 8, 'pre'),
+    ev('6', 'College Football Playoff Quarterfinal at the Peach Bowl', 4, 4, 'pre'), ev('7', 'College Football Playoff Quarterfinal at the Fiesta Bowl', 2, 2, 'pre'),
+    ev('8', 'College Football Playoff Quarterfinal at the Cotton Bowl', 3, 3, 'pre'),
+    tbd('9', 'College Football Playoff Semifinal at the Orange Bowl'), tbd('10', 'College Football Playoff National Championship'),
+    ev('11', 'Some Other Bowl', 5, 6, 'pre')
+  ] };
+}
+const standings12 = { children: [{ abbreviation: 'sec', standings: { entries: Array.from({ length: 12 }, (_, k) => ({ team: { id: String(k + 1), location: 'Seed ' + (k + 1) } })) } }] };
+
+test('the playoff is read from the postseason scoreboard: seeds, and each game in its bracket slot', () => {
+  const r = CFP.parseEspn({ weeks: [], standings: standings12, post: postseason(true) });
+  assert.deepEqual(r.cfp.seeds.map((i) => r.teams[i].name), Array.from({ length: 12 }, (_, k) => 'Seed ' + (k + 1)));
+  const by = Object.fromEntries(r.cfp.games.map((g) => [g.id, g]));
+  assert.equal(by['1'].key, 'r1-0'); assert.equal(r.teams[by['1'].w].name, 'Seed 9');
+  assert.equal(by['2'].key, 'r1-1'); assert.equal(by['3'].key, 'r1-2'); assert.equal(by['4'].key, 'r1-3');
+  assert.equal(by['5'].key, 'qf-0'); assert.equal(by['6'].key, 'qf-1'); assert.equal(by['7'].key, 'qf-2'); assert.equal(by['8'].key, 'qf-3');
+  assert.equal(by['9'].key, null, 'a semifinal with no teams yet has no slot');
+  assert.equal(by['10'].key, 'f');
+  assert.ok(!by['11'], 'other bowls are left out');
+  // Without every seed known there is no field yet.
+  const partial = postseason(true); partial.events = partial.events.slice(0, 4);
+  assert.equal(CFP.parseEspn({ weeks: [], standings: standings12, post: partial }).cfp, null);
+});
+
+test('once the field is set, the simulation keeps it and keeps the games already played', () => {
+  const ranked = D.teams.map((t, i) => i).filter((i) => i < D.fbs).sort((a, b) => (D.teams[a].rank || 99) - (D.teams[b].rank || 99));
+  const seeds = ranked.slice(0, 12);
+  // The 9 seed beat the 8 seed in the first round; nothing else is played yet.
+  const cfp = { seeds, games: [{ key: 'r1-0', h: seeds[7], a: seeds[8], d: '2026-12-19T01:00Z', s: 'post', hs: 10, as: 27, w: seeds[8], n: 0 }] };
+  const r = CFP.runAll({ ...D, cfp }, 'blend', 3000, 5, 50).teams;
+  seeds.forEach((t, k) => {
+    assert.equal(r[t].cfp, 1, 'seed ' + (k + 1) + ' is in');
+    assert.equal(r[t].bye, k < 4 ? 1 : 0);
+  });
+  assert.equal(r[ranked[12]].cfp, 0, 'the first team left out stays out');
+  assert.equal(r[ranked[12]].title, 0);
+  assert.equal(r[seeds[7]].title, 0, 'the 8 seed lost in the first round');
+  assert.ok(r[seeds[8]].title > 0, 'the 9 seed is still alive');
+  assert.ok(Math.abs(seeds.reduce((s, t) => s + r[t].title, 0) - 1) < 1e-9, 'one champion, from the field');
 });
